@@ -1,0 +1,79 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Notification;
+use App\Events\NewNotification;
+use Kreait\Firebase\Contract\Messaging;
+use Kreait\Firebase\Messaging\CloudMessage;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+class NotificationService
+{
+    protected Messaging $messaging;
+
+    public function __construct(Messaging $messaging)
+    {
+        $this->messaging = $messaging;
+    }
+
+    /**
+     * Send a notification to a specific user.
+     *
+     * @param int $userId
+     * @param string $title
+     * @param string $message
+     * @param int|null $orderId
+     * @return Notification|null
+     */
+    public function notifyUser(int $userId, string $title, string $message, ?int $orderId = null): ?Notification
+    {
+        try {
+            // 1. Save in DB
+            $notification = Notification::create([
+                'user_id'  => $userId,
+                'order_id' => $orderId,
+                'title'    => $title,
+                'message'  => $message,
+                'is_read'  => false,
+            ]);
+
+            // 2. Broadcast via Laravel Echo/Pusher
+            event(new NewNotification($notification));
+
+            // 3. Send push via FCM (hybrid message)
+            $topic = 'user_' . $userId;
+
+            $cloudMessage = CloudMessage::new()
+                ->withNotification([
+                    'title' => $title,
+                    'body'  => $message,
+                    'image' => asset('btms/images/logo.png'),
+                ])
+                ->withData([
+                    'title'       => $title,
+                    'body'        => $message,
+                    'order_id'    => (string) $orderId,
+                    'click_action'=> route('orders.show', ['order' => $orderId]),
+                ])
+                ->withChangedTarget('topic', $topic);
+
+            $this->messaging->send($cloudMessage);
+
+            Log::info("Notification sent to topic: {$topic}", ['user_id' => $userId]);
+
+            return $notification;
+
+        } catch (Throwable $e) {
+            Log::error("NotificationService::notifyUser failed", [
+                'userId'  => $userId,
+                'title'   => $title,
+                'message' => $message,
+                'orderId' => $orderId,
+                'error'   => $e->getMessage(),
+            ]);
+            return null;
+        }
+    }
+}
