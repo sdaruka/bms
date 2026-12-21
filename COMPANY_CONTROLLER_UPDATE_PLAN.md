@@ -13,8 +13,9 @@ Target: [`app/Http/Controllers/CompanyController.php`](app/Http/Controllers/Comp
 - [x] Added focused CompanyController feature tests.
 - [x] Preserved attendance settings when saving the General tab.
 - [x] Blocked settings access for suspended or missing active companies.
-- [ ] Run the feature tests successfully in an environment with a working test database.
-- [ ] Deploy and manually verify production settings and company switching.
+- [x] Run the feature tests successfully in an isolated SQLite test database.
+- [x] Push the update to `origin/main` (commit `86962c1`).
+- [ ] Manually verify production settings and company switching after an authenticated production session is available.
 
 ## 1. Define authorization rules
 
