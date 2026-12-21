@@ -26,6 +26,15 @@
     .pricing-card:hover{transform:translateY(-5px);transition:.3s;border-color:#c19d53;}
     .pricing-card ul { background: transparent !important; padding-left: 0; }
     .pricing-card ul li{color:#fff !important; background: transparent !important;}
+    .badge-coming-soon{
+        background: rgba(193, 157, 83, 0.16);
+        color: #c19d53;
+        border: 1px solid rgba(193, 157, 83, 0.55);
+        font-size: 0.72rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        font-weight: 600;
+    }
     .whatsapp-btn{
         position:fixed;right:20px;bottom:20px;background:#25d366!important;
         color:#fff;border-radius:50px;padding:12px 18px;z-index:999;
@@ -114,12 +123,41 @@
                 ['📲','WhatsApp Delivery & Update Notifications'],
             ] as $f)
             <div class="col-lg-4 col-md-6">
-                <div class="p-4 rounded-4 text-center pricing-card" data-aos="fade-up">
+                <div class="p-4 rounded-4 text-center pricing-card h-100" data-aos="fade-up">
                     <div class="fs-1">{{ $f[0] }}</div>
                     <h5 class="fw-bold mt-3">{{ $f[1] }}</h5>
                 </div>
             </div>
             @endforeach
+        </div>
+
+        <div class="mt-5 pt-3">
+            <div class="text-center mb-4" data-aos="fade-up">
+                <span class="badge rounded-pill badge-coming-soon px-3 py-2 mb-2">Coming Soon</span>
+                <h3 class="fw-bold text-gold mb-1">Next-Gen AI Tailoring Tools</h3>
+                <p class="text-light opacity-75 mb-0">Intelligent automation currently in development for upcoming releases.</p>
+            </div>
+
+            <div class="row g-4">
+                @foreach([
+                    ['📸', 'AI Photo Body Measurements', 'Extract accurate measurements directly from customer photos.'],
+                    ['🤖', 'AI / ML Pose & Fit Detection', 'Automated keypoint & posture analysis for precision tailoring.'],
+                    ['✨', 'AI Style & Smart Insights', 'Intelligent fit suggestions and automated workflow assistance.'],
+                ] as $ai)
+                <div class="col-lg-4 col-md-6">
+                    <div class="p-4 rounded-4 text-center pricing-card h-100 d-flex flex-column justify-content-between" data-aos="fade-up">
+                        <div>
+                            <div class="d-flex justify-content-end mb-2">
+                                <span class="badge rounded-pill badge-coming-soon px-2 py-1">Coming Soon</span>
+                            </div>
+                            <div class="fs-1">{{ $ai[0] }}</div>
+                            <h5 class="fw-bold mt-3 text-white">{{ $ai[1] }}</h5>
+                            <p class="text-light opacity-75 small mb-0 mt-2">{{ $ai[2] }}</p>
+                        </div>
+                    </div>
+                </div>
+                @endforeach
+            </div>
         </div>
     </div>
 </section>
@@ -169,14 +207,34 @@
                     <ul class="list-unstyled mt-4 mb-4 flex-grow-1">
                         @if(is_array($plan->features) && count($plan->features) > 0)
                             @foreach($plan->features as $key => $value)
-                                @if($key === 'order_limit')
-                                    <li class="mb-2"><i class="fa-solid fa-check text-gold me-2"></i><span class="text-white">{{ $value ?? 'Unlimited' }} Orders</span></li>
-                                @elseif($value === true || $value === 1 || $value === '1')
-                                    <li class="mb-2"><i class="fa-solid fa-check text-gold me-2"></i><span class="text-white">{{ ucwords(str_replace('_', ' ', $key)) }}</span></li>
-                                @elseif(is_string($value) && !is_numeric($key))
-                                    <li class="mb-2"><i class="fa-solid fa-check text-gold me-2"></i><span class="text-white">{{ $value }}</span></li>
-                                @elseif(is_string($value) && is_numeric($key))
-                                    <li class="mb-2"><i class="fa-solid fa-check text-gold me-2"></i><span class="text-white">{{ $value }}</span></li>
+                                @php
+                                    $isActiveFlag = ($value === true || $value === 1 || $value === '1');
+                                    $label = null;
+                                    if ($key === 'order_limit') {
+                                        $label = ($value ?? 'Unlimited') . ' Orders';
+                                    } elseif ($isActiveFlag) {
+                                        $label = $key === 'ai_measurement'
+                                            ? 'AI Measurements'
+                                            : ucwords(str_replace('_', ' ', (string) $key));
+                                    } elseif (is_string($value) && trim($value) !== '') {
+                                        $label = $value;
+                                    }
+                                    $isAiFeature = $label && (
+                                        str_starts_with(strtolower((string) $key), 'ai_')
+                                        || preg_match('/\b(ai|ml|artificial intelligence)\b/i', $label)
+                                    );
+                                @endphp
+                                @if($label)
+                                    <li class="mb-2 d-flex align-items-center flex-wrap gap-1">
+                                        @if($isAiFeature)
+                                            <i class="fa-solid fa-wand-magic-sparkles text-gold me-1"></i>
+                                            <span class="text-white-50">{{ $label }}</span>
+                                            <span class="badge rounded-pill badge-coming-soon ms-1">Coming Soon</span>
+                                        @else
+                                            <i class="fa-solid fa-check text-gold me-2"></i>
+                                            <span class="text-white">{{ $label }}</span>
+                                        @endif
+                                    </li>
                                 @endif
                             @endforeach
                         @else

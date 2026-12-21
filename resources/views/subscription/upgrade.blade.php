@@ -46,15 +46,16 @@
                             {{ $plan->features['order_limit'] ?? 'Unlimited' }} Orders
                         </li>
                         <li class="mb-2">
-                            <i class="fa-solid fa-{{ $plan->features['whatsapp'] ? 'check text-success' : 'times text-muted' }} me-2"></i>
+                            <i class="fa-solid fa-{{ !empty($plan->features['whatsapp']) ? 'check text-success' : 'times text-muted' }} me-2"></i>
                             WhatsApp Templates
                         </li>
-                        <li class="mb-2">
-                            <i class="fa-solid fa-{{ $plan->features['ai_measurement'] ? 'check text-success' : 'times text-muted' }} me-2"></i>
-                            AI Measurements
+                        <li class="mb-2 d-flex align-items-center flex-wrap gap-1">
+                            <i class="fa-solid fa-wand-magic-sparkles {{ !empty($plan->features['ai_measurement']) ? 'text-warning' : 'text-muted' }} me-1"></i>
+                            <span class="{{ !empty($plan->features['ai_measurement']) ? '' : 'text-muted' }}">AI Measurements</span>
+                            <span class="badge bg-warning text-dark ms-1">Coming Soon</span>
                         </li>
                         <li class="mb-2">
-                            <i class="fa-solid fa-{{ $plan->features['priority_support'] ? 'check text-success' : 'times text-muted' }} me-2"></i>
+                            <i class="fa-solid fa-{{ !empty($plan->features['priority_support']) ? 'check text-success' : 'times text-muted' }} me-2"></i>
                             Priority Support
                         </li>
                     </ul>
