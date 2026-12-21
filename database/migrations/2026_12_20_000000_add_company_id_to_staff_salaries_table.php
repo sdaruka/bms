@@ -12,8 +12,27 @@ return new class extends Migration
      */
     public function up(): void
     {
-        // Column already exists from previous migration attempts
-        // Just add the foreign key constraint
+        if (!Schema::hasColumn('staff_salaries', 'company_id')) {
+            Schema::table('staff_salaries', function (Blueprint $table) {
+                $table->unsignedBigInteger('company_id')->nullable()->after('user_id');
+            });
+        }
+
+        // Repair rows created before staff salaries were company-scoped. Prefer
+        // the salary user's company; fall back to the first active company.
+        $fallbackCompanyId = DB::table('companies')->where('is_active', true)->value('id')
+            ?? DB::table('companies')->value('id');
+
+        DB::statement(
+            'UPDATE staff_salaries ss
+             LEFT JOIN users u ON u.id = ss.user_id
+             LEFT JOIN companies c ON c.id = ss.company_id
+             LEFT JOIN companies uc ON uc.id = u.company_id
+             SET ss.company_id = COALESCE(uc.id, ?)
+             WHERE c.id IS NULL',
+            [$fallbackCompanyId]
+        );
+
         Schema::table('staff_salaries', function (Blueprint $table) {
             $table->foreign('company_id')->references('id')->on('companies')->onDelete('cascade');
         });

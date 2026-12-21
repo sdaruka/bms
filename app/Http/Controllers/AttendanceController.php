@@ -73,6 +73,7 @@ class AttendanceController extends Controller
 
             // Re-fetch so the view gets the newly created records
             $attendances = \App\Models\Attendance::where('date', $date)
+                ->where('company_id', $companyId)
                 ->when($userId, fn($q) => $q->where('user_id', $userId))
                 ->get();
         }
