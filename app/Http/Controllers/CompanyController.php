@@ -3,15 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\Models\Company;
+use App\Http\Requests\UpdateCompanyRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 class CompanyController extends Controller
 {
     /**
      * Switch the active company for the authenticated user.
      */
-    public function switch(Company $company)
+    public function switch(Request $request, Company $company)
     {
         $user = Auth::user();
 
@@ -35,7 +39,10 @@ class CompanyController extends Controller
             $updateData['role'] = $pivotRole;
         }
 
-        $user->update($updateData);
+        DB::transaction(function () use ($user, $updateData) {
+            $user->update($updateData);
+        });
+        $request->session()->regenerate();
 
         return redirect()->back()->with('success', "Switched to company: {$company->name}");
     }
@@ -48,14 +55,23 @@ class CompanyController extends Controller
             abort(403, 'No company assigned to your account.');
         }
 
+        if (!$company->is_active) {
+            abort(403, 'This company is suspended.');
+        }
+
         // Ensure user has permission (e.g., is admin)
         if (Auth::user()->role !== 'admin') {
             abort(403, 'Unauthorized action.');
         }
 
+        if (!$company || !$company->is_active) {
+            abort(403, 'This company is suspended or no longer assigned to your account.');
+        }
+
         // Fetch active staff for attendance management
         $staff = \App\Models\User::whereIn('role', ['staff', 'tailor', 'artisan'])
             ->where('is_active', true)
+            ->where('company_id', $company->id)
             ->get();
 
         return view('company.edit', compact('company', 'staff'));
@@ -64,7 +80,7 @@ class CompanyController extends Controller
     /**
      * Update the company details.
      */
-    public function update(Request $request)
+    public function update(UpdateCompanyRequest $request)
     {
         $company = Auth::user()->company;
 
@@ -73,27 +89,7 @@ class CompanyController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
-        $request->validate([
-            'name' => 'sometimes|required|string|max:255',
-            'contact_person' => 'nullable|string|max:255',
-            'address' => 'nullable|string|max:500',
-            'phone' => 'nullable|string|max:20',
-            'website' => 'nullable|url|max:255',
-            'tax_id' => 'nullable|string|max:100',
-            'logo' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
-            'attendance_check_in' => 'nullable',
-            'attendance_check_out' => 'nullable',
-            'weekends' => 'nullable|array',
-            'overtime_multiplier' => 'nullable|numeric|min:1|max:5',
-            'company_latitude' => 'nullable|numeric|between:-90,90',
-            'company_longitude' => 'nullable|numeric|between:-180,180',
-            'company_location_radius' => 'nullable|integer|min:10|max:5000',
-            'map_provider' => 'nullable|in:openstreetmap,google',
-            'google_maps_api_key' => 'nullable|string',
-            'holiday_date' => 'nullable|date',
-            'holiday_name' => 'nullable|string|max:255',
-        ]);
-
+        $validated = $request->validated();
         $data = $request->only([
             'name', 'contact_person', 'address', 'phone', 'website', 'tax_id',
             'attendance_check_in', 'attendance_check_out', 'overtime_multiplier',
@@ -101,63 +97,71 @@ class CompanyController extends Controller
             'map_provider', 'google_maps_api_key'
         ]);
 
-        if ($request->has('weekends')) {
-            $data['weekends'] = implode(',', $request->weekends);
-        } else {
-            $data['weekends'] = '';
+        if ($request->has('weekends') || $request->input('active_tab') === 'attendance') {
+            $data['weekends'] = implode(',', $validated['weekends'] ?? []);
         }
 
+        $oldLogo = $company->logo;
+        $newLogo = null;
         if ($request->hasFile('logo')) {
             $image = $request->file('logo');
-            $filename = time() . '.' . $image->getClientOriginalExtension();
+            $filename = Str::random(40) . '.' . $image->getClientOriginalExtension();
             $destinationPath = public_path('images/logos');
             
             if (!file_exists($destinationPath)) {
-                mkdir($destinationPath, 0777, true);
+                File::makeDirectory($destinationPath, 0755, true);
             }
             
             $image->move($destinationPath, $filename);
-            $data['logo'] = 'images/logos/' . $filename;
+            $newLogo = 'images/logos/' . $filename;
+            $data['logo'] = $newLogo;
         }
 
-        $company->update($data);
+        try {
+            DB::transaction(function () use ($company, $data, $validated, $request) {
+                $company->update($data);
 
-        // Handle Holiday Addition
-        if ($request->filled('holiday_date') && $request->filled('holiday_name')) {
-            $company->holidays()->create([
-                'date' => $request->holiday_date,
-                'name' => $request->holiday_name,
-                'company_id' => $company->id
-            ]);
-        }
+                if ($request->filled('holiday_date') && $request->filled('holiday_name')) {
+                    $company->holidays()->firstOrCreate(
+                        ['date' => $validated['holiday_date']],
+                        ['name' => $validated['holiday_name']]
+                    );
+                }
 
-        // Handle Holiday Deletion
-        if ($request->has('delete_holiday')) {
-            $company->holidays()->where('id', $request->delete_holiday)->delete();
-        }
+                if (array_key_exists('delete_holiday', $validated) && $validated['delete_holiday']) {
+                    $company->holidays()->whereKey($validated['delete_holiday'])->delete();
+                }
 
-        // Handle Staff-Specific Settings
-        if ($request->has('staff')) {
-            foreach ($request->staff as $userId => $settings) {
-                $user = \App\Models\User::find($userId);
-                if ($user && $user->company_id == $company->id) {
-                    $updateData = [
-                        'attendance_check_in' => $settings['check_in'] ?? null,
-                        'attendance_check_out' => $settings['check_out'] ?? null,
-                    ];
+                foreach ($validated['staff'] ?? [] as $userId => $settings) {
+                    $user = \App\Models\User::query()
+                        ->where('company_id', $company->id)
+                        ->whereIn('role', ['staff', 'tailor', 'artisan'])
+                        ->where('is_active', true)
+                        ->find($userId);
 
-                    if (isset($settings['weekends'])) {
-                        $updateData['weekends'] = implode(',', $settings['weekends']);
-                    } else {
-                        // If the checkbox set exists but is empty, we might want to clear it
-                        // but let's assume if it's not in the request, it wasn't modified or 
-                        // we should clear it if the user unchecked everything.
-                        $updateData['weekends'] = null; 
+                    if (!$user) {
+                        continue;
                     }
 
-                    $user->update($updateData);
+                    $user->update([
+                        'attendance_check_in' => $settings['check_in'] ?? null,
+                        'attendance_check_out' => $settings['check_out'] ?? null,
+                        'weekends' => array_key_exists('weekends', $settings)
+                            ? implode(',', $settings['weekends'] ?? [])
+                            : null,
+                    ]);
                 }
+            });
+        } catch (\Throwable $exception) {
+            if ($newLogo && File::exists(public_path($newLogo))) {
+                File::delete(public_path($newLogo));
             }
+
+            throw $exception;
+        }
+
+        if ($newLogo && $oldLogo && $oldLogo !== $newLogo && File::exists(public_path($oldLogo))) {
+            File::delete(public_path($oldLogo));
         }
 
         return redirect()->route('company.edit', ['tab' => $request->active_tab])->with('success', 'Settings updated successfully.');

@@ -23,15 +23,28 @@ return new class extends Migration
         $fallbackCompanyId = DB::table('companies')->where('is_active', true)->value('id')
             ?? DB::table('companies')->value('id');
 
-        DB::statement(
-            'UPDATE staff_salaries ss
-             LEFT JOIN users u ON u.id = ss.user_id
-             LEFT JOIN companies c ON c.id = ss.company_id
-             LEFT JOIN companies uc ON uc.id = u.company_id
-             SET ss.company_id = COALESCE(uc.id, ?)
-             WHERE c.id IS NULL',
-            [$fallbackCompanyId]
-        );
+        DB::table('staff_salaries')
+            ->orderBy('id')
+            ->chunkById(500, function ($salaries) use ($fallbackCompanyId) {
+                foreach ($salaries as $salary) {
+                    $companyId = DB::table('companies')
+                        ->where('id', $salary->company_id)
+                        ->value('id');
+
+                    if (!$companyId) {
+                        $userCompanyId = DB::table('users')
+                            ->where('id', $salary->user_id)
+                            ->value('company_id');
+                        $companyId = DB::table('companies')
+                            ->where('id', $userCompanyId)
+                            ->value('id') ?? $fallbackCompanyId;
+
+                        DB::table('staff_salaries')
+                            ->where('id', $salary->id)
+                            ->update(['company_id' => $companyId]);
+                    }
+                }
+            });
 
         Schema::table('staff_salaries', function (Blueprint $table) {
             $table->foreign('company_id')->references('id')->on('companies')->onDelete('cascade');
